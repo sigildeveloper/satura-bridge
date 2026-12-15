@@ -50,12 +50,16 @@ static void watchdog_task(void *arg) {
         uint32_t up = uptime_seconds();
         ESP_LOGI(TAG,
             "[HB] State:%s | BT:%s RSSI:%d | WiFi:%s RSSI:%d"
-            " | Heap:%dKB min:%dKB | Up:%" PRIu32 "d %02" PRIu32
+            " | Heap:%dKB min:%dKB blk:%dKB | Up:%" PRIu32 "d %02" PRIu32
             ":%02" PRIu32 ":%02" PRIu32,
             app_state_to_str(st),
             b_conn ? "ON" : "OFF", (int)rb,
             w_conn ? "ON" : "OFF", (int)rw,
             (int)(free_heap / 1024), (int)(min_heap / 1024),
+            /* blk = largest single block that malloc() can give now. It
+             * can be much smaller than the free total when the heap is
+             * fragmented, and it decides if a large allocation works. */
+            (int)(heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT) / 1024),
             up / 86400, (up % 86400) / 3600, (up % 3600) / 60, up % 60);
 
         /* httpd stack watchdog — the proxy relay path (handler_proxy_relay
