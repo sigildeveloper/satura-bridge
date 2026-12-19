@@ -158,7 +158,7 @@ static size_t render_entry(char *page, size_t len, size_t cap,
 
     if (e->is_link) {
         len += snprintf(page + len, cap - len,
-            "<a href='%s' style='word-wrap:break-word;'>%s</a>", e->text, esc);
+            "<a href='%s' style='word-wrap:break-word;'>%s</a>", esc, esc);
     } else {
         len += snprintf(page + len, cap - len,
             "<textarea rows='3' style='width:95%%;'>%s</textarea>", esc);
@@ -252,7 +252,6 @@ esp_err_t handler_clip_add_post(httpd_req_t *req) {
 
     httpd_resp_set_status(req, "302 Found");
     httpd_resp_set_hdr(req, "Location", "/clip");
-    clip_unlock();
     return httpd_resp_send(req, NULL, 0);
 }
 
