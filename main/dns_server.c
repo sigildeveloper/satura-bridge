@@ -18,7 +18,8 @@
 static const char *TAG = "dns_server";
 
 #define DNS_PORT             53
-#define DNS_TIMEOUT_MS       500
+#define DNS_TIMEOUT_MS       2000   /* whole upstream wait, per query */
+#define DNS_RECV_SLICE_MS    250    /* one recvfrom() on the upstream socket */
 #define DNS_CACHE_SIZE       16
 #define DNS_MAX_PACKET       512
 #define DNS_WATCHDOG_MS      15000
@@ -144,26 +145,70 @@ static int dns_make_captive_reply(const uint8_t *query, int qlen,
     return rlen;
 }
 
+/* Reply for a query that failed upstream while WiFi is up (for example a
+ * slow or lost answer). Handing back the bridge's own IP here, as the captive
+ * fallback does, would put a false address for a real domain into the phone's
+ * DNS cache, and the phone would keep opening the local web page even after
+ * the upstream works again. SERVFAIL makes the phone retry instead. */
+static int dns_make_servfail_reply(const uint8_t *query, int qlen,
+                                    uint8_t *reply, int rmax) {
+    if (qlen < 12 || rmax < 12) return 0;
+    if (qlen > 200) qlen = 200;
+    memcpy(reply, query, 12);
+    reply[2] = 0x81; reply[3] = 0x82; /* QR=1, RCODE=2 (SERVFAIL) */
+    reply[4] = 0x00; reply[5] = 0x01; /* QDCOUNT=1 */
+    reply[6] = 0x00; reply[7] = 0x00;
+    reply[8] = 0x00; reply[9] = 0x00;
+    reply[10]= 0x00; reply[11]= 0x00;
+    int rlen = 12;
+    int qsz  = qlen - 12;
+    if (qsz > 0 && rlen + qsz <= rmax) {
+        memcpy(reply + rlen, query + 12, qsz);
+        rlen += qsz;
+    }
+    return rlen;
+}
+
+/* One upstream socket serves every query. A reply that arrives after its
+ * query timed out stays in the socket queue. If the next query read only one
+ * packet, it would get that old reply, fail the ID check and fail with
+ * SERVFAIL, and its own reply would stay queued for the query after it. The
+ * forwarder would then stay one reply behind for good, although the upstream
+ * answers every query. So: drop everything that is queued before sending,
+ * and skip replies that are not ours until the deadline. */
 static bool dns_forward(int ext_sock, struct sockaddr_in *ext_dns,
                          const uint8_t *query, int qlen,
                          uint8_t *reply, int *rlen) {
+    struct sockaddr_in from;
+    socklen_t fl;
+
+    while (true) {
+        fl = sizeof(from);
+        if (recvfrom(ext_sock, reply, DNS_MAX_PACKET, MSG_DONTWAIT,
+                     (struct sockaddr *)&from, &fl) < 0) break;
+    }
+
     if (sendto(ext_sock, query, qlen, 0,
                (struct sockaddr *)ext_dns, sizeof(*ext_dns)) < 0) return false;
-    struct sockaddr_in from;
-    socklen_t fl = sizeof(from);
-    int n = recvfrom(ext_sock, reply, DNS_MAX_PACKET, 0,
-                     (struct sockaddr *)&from, &fl);
-    /* dns_ext_sock is unconnected, so recvfrom() accepts a UDP datagram
-     * from ANY source — without checking that it actually came from the
-     * upstream server we queried, a matching 2-byte transaction ID
-     * (65536 possibilities, trivially guessable/floodable by anyone on
-     * the same WiFi network) would be enough to spoof a DNS reply and
-     * redirect this phone's traffic anywhere, including into the proxy
-     * relay path that forwards Cookie/Content-Type/login form data. */
-    if (n >= 12 && reply[0] == query[0] && reply[1] == query[1] &&
-        from.sin_addr.s_addr == ext_dns->sin_addr.s_addr &&
-        from.sin_port == ext_dns->sin_port) {
-        *rlen = n; return true;
+
+    int64_t deadline = esp_timer_get_time() + DNS_TIMEOUT_MS * 1000LL;
+    while (esp_timer_get_time() < deadline) {
+        fl = sizeof(from);
+        int n = recvfrom(ext_sock, reply, DNS_MAX_PACKET, 0,
+                         (struct sockaddr *)&from, &fl);
+        if (n < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK) continue;
+            return false;
+        }
+        /* dns_ext_sock is unconnected, so recvfrom() accepts a datagram from
+         * ANY source. Accept only a reply from the upstream we queried, with
+         * the same transaction ID. This blocks spoofed replies from other
+         * hosts on the same WiFi network. */
+        if (n >= 12 && reply[0] == query[0] && reply[1] == query[1] &&
+            from.sin_addr.s_addr == ext_dns->sin_addr.s_addr &&
+            from.sin_port == ext_dns->sin_port) {
+            *rlen = n; return true;
+        }
     }
     return false;
 }
@@ -209,7 +254,7 @@ static void dns_server_task(void *arg) {
     }
 
     struct timeval tv  = {1, 0};
-    struct timeval tv2 = {0, DNS_TIMEOUT_MS * 1000};
+    struct timeval tv2 = {0, DNS_RECV_SLICE_MS * 1000};
     setsockopt(dns_srv_sock, SOL_SOCKET, SO_RCVTIMEO, &tv,  sizeof(tv));
     setsockopt(dns_ext_sock, SOL_SOCKET, SO_RCVTIMEO, &tv2, sizeof(tv2));
 
@@ -271,8 +316,14 @@ static void dns_server_task(void *arg) {
                 }
             }
             if (!have_reply) {
-                rlen = dns_make_captive_reply(query_buf, qlen,
-                                                reply_buf, sizeof(reply_buf));
+                /* WiFi up but the upstream gave no usable answer: SERVFAIL,
+                 * not the bridge's own IP (see dns_make_servfail_reply()).
+                 * WiFi down: captive reply, so the phone opens the setup UI. */
+                rlen = get_wifi_connected()
+                     ? dns_make_servfail_reply(query_buf, qlen,
+                                               reply_buf, sizeof(reply_buf))
+                     : dns_make_captive_reply(query_buf, qlen,
+                                              reply_buf, sizeof(reply_buf));
             }
         }
         if (rlen > 0) {

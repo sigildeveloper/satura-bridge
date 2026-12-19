@@ -169,6 +169,25 @@ static const char PAGE_NAME_FMT[] =
     "<br><br><small>" PAGE_FOOTER "</small>"
     "</body></html>";
 
+/* Ready-made HTTP gateways for the /proxy page. Only HTTP proxies are listed:
+ * this bridge relays plain HTTP (port 80) and does not tunnel HTTPS, so the
+ * HTTPS gateways of the same services would not work here. */
+typedef struct {
+    const char *name;
+    const char *host;
+    uint16_t    port;
+    const char *note;
+} proxy_preset_t;
+
+static const proxy_preset_t PROXY_PRESETS[] = {
+    { "HTTP Pass",       "176.103.221.33",     3130, "suggested for most vintage phones" },
+    { "HTTP Lite",       "176.103.221.33",     3129, "low-memory phones, text output" },
+    { "HTTP Extra Lite", "176.103.221.33",     3131, "very memory-limited phones, text output" },
+    { "HTTP WML",        "176.103.221.33",     3132, "phones without HTML support" },
+    { "RetroWEB",        "retroweb.bjrno.com", 8081, "simplified HTML tuned to the phone browser" },
+};
+#define PROXY_PRESET_COUNT ((int)(sizeof(PROXY_PRESETS) / sizeof(PROXY_PRESETS[0])))
+
 static const char PAGE_PROXY_FMT[] =
     "<html><head><title>Proxy Gateway</title>"
     "<meta charset='utf-8'>"
@@ -179,12 +198,14 @@ static const char PAGE_PROXY_FMT[] =
     "<h2>HTTP Proxy Gateway</h2><hr>"
     "<p style='text-align:left;'>Redirects outgoing HTTP (port 80) connections "
     "to an external gateway or domain (e.g. a WAP compression gateway like 15pmm01.com). "
-    "HTTPS traffic is not affected.</p>"
+    "HTTPS traffic is not affected. The presets are HTTP proxies from "
+    "15pmm01.com/wap/en and retroweb.bjrno.com.</p>"
     "<form action='/proxy' method='post'>"
     "<p><label><input type='checkbox' name='en' value='1' %s> Enabled</label></p>"
-    "<p>Gateway/domain host:<br>"
+    "%s"
+    "<p>Custom gateway/domain host:<br>"
     "<input type='text' name='host' size='24' maxlength='63' value='%s'></p>"
-    "<p>Gateway/domain port:<br>"
+    "<p>Custom gateway/domain port:<br>"
     "<input type='number' inputmode='numeric' pattern='[0-9]*' name='port' size='10' maxlength='5' value='%d'></p>"
     "<p><input type='submit' value='Save' style='font-size:110%%;'></p>"
     "</form><hr>"
@@ -429,10 +450,38 @@ esp_err_t handler_proxy_get(httpd_req_t *req) {
     proxy_gateway_config_t cfg;
     proxy_gateway_load(&cfg);
 
-    char *page = malloc(1536);
+    /* Radio list: one entry per preset, then "Custom". The entry that
+     * matches the saved host and port is checked. */
+    int match = -1;
+    for (int i = 0; i < PROXY_PRESET_COUNT; i++) {
+        if (cfg.port == PROXY_PRESETS[i].port &&
+            strcmp(cfg.host, PROXY_PRESETS[i].host) == 0) {
+            match = i;
+            break;
+        }
+    }
+    char presets_html[1280];
+    size_t pl = 0;
+    for (int i = 0; i < PROXY_PRESET_COUNT && pl < sizeof(presets_html); i++) {
+        const proxy_preset_t *p = &PROXY_PRESETS[i];
+        pl += snprintf(presets_html + pl, sizeof(presets_html) - pl,
+            "<p style='text-align:left;'><label><input type='radio' name='px' value='%d'%s> "
+            "<b>%s</b></label> (%s:%u)<br><small>%s</small></p>",
+            i, i == match ? " checked" : "", p->name, p->host,
+            (unsigned)p->port, p->note);
+    }
+    if (pl < sizeof(presets_html)) {
+        snprintf(presets_html + pl, sizeof(presets_html) - pl,
+            "<p style='text-align:left;'><label><input type='radio' name='px' value='c'%s> "
+            "<b>Custom</b></label><br><small>use the host and port below</small></p>",
+            match < 0 ? " checked" : "");
+    }
+
+    char *page = malloc(3072);
     if (!page) return ESP_ERR_NO_MEM;
-    snprintf(page, 1536, PAGE_PROXY_FMT,
+    snprintf(page, 3072, PAGE_PROXY_FMT,
              cfg.enabled ? "checked" : "",
+             presets_html,
              cfg.host, (int)cfg.port);
     esp_err_t r = httpd_resp_sendstr(req, page);
     free(page);
@@ -457,6 +506,18 @@ esp_err_t handler_proxy_post(httpd_req_t *req) {
     bool has_en = (httpd_query_key_value(buf, "en", en_s, sizeof(en_s)) == ESP_OK);
     httpd_query_key_value(buf, "host", host_s, sizeof(host_s));
     httpd_query_key_value(buf, "port", port_s, sizeof(port_s));
+
+    /* px = preset index, or "c" for the custom host and port fields. */
+    char px_s[8] = {0};
+    if (httpd_query_key_value(buf, "px", px_s, sizeof(px_s)) == ESP_OK &&
+        px_s[0] >= '0' && px_s[0] <= '9' && is_digits_only(px_s)) {
+        int idx = atoi(px_s);
+        if (idx >= 0 && idx < PROXY_PRESET_COUNT) {
+            strncpy(host_s, PROXY_PRESETS[idx].host, sizeof(host_s) - 1);
+            host_s[sizeof(host_s) - 1] = '\0';
+            snprintf(port_s, sizeof(port_s), "%u", (unsigned)PROXY_PRESETS[idx].port);
+        }
+    }
 
     if (!is_digits_only(port_s)) {
         /* Reject the whole submission rather than silently truncating

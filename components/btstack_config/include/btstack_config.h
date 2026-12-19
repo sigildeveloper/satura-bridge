@@ -19,8 +19,11 @@
 #define ENABLE_LOG_INFO
 #define ENABLE_PRINTF_HEXDUMP
 
-// ESP32 is dual-mode
-#define ENABLE_BLE
+// Classic Bluetooth only. BLE is deliberately NOT enabled: PAN does not use
+// it, and leaving ENABLE_BLE out lets the controller give its BLE memory
+// back (see hci_transport_esp32_vhci.c) and keeps the LE code out of the
+// firmware. Re-enable it together with the BLE block at the end of this file
+// and the src/ble + micro-ecc entries in btstack-esp32/CMakeLists.txt.
 #define ENABLE_CLASSIC
 
 // === CLASSIC (&#238;&#225;&#255;&#231;&#224;&#242;&#229;&#235;&#252;&#237;&#238; &#228;&#235;&#255; PAN) ===
@@ -41,8 +44,11 @@
 // õç
 #define ENABLE_CLASSIC_LEGACY_CONNECTIONS_FOR_SCO_DEMOS
 
-// Link keys
-#define NVM_NUM_LINK_KEYS 4
+// Link keys: 16 paired phones are remembered. With 4, pairing a fifth phone
+// silently evicted the key stored longest ago, even for a phone in daily use.
+// Past 16 the same rule applies (oldest stored key goes first). Each key uses
+// about three NVS entries.
+#define NVM_NUM_LINK_KEYS 16
 
 #endif
 

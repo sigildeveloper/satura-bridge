@@ -4,7 +4,6 @@
 #include "btstack.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
-#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/portmacro.h"
@@ -36,8 +35,7 @@ static btstack_packet_callback_registration_t hci_event_cb;
 
 static volatile bool rssi_poll_pending = false;
 
-static void bt_reopen_main_cb(void *context);
-static void bt_reopen_timer_cb(void *arg);
+static void bt_reopen_timer_cb(btstack_timer_source_t *ts);
 static void hci_packet_handler(uint8_t type, uint16_t ch,
                                 uint8_t *pkt, uint16_t sz);
 static void bnep_lwip_packet_handler(uint8_t type, uint16_t ch,
@@ -125,35 +123,30 @@ static void bt_set_visible(bool v) {
     ESP_LOGI(TAG, "[BT] %s", v ? "visible" : "hidden");
 }
 
-static void bt_reopen_main_cb(void *context) {
-    (void)context;
+/* One static BTstack timer is reused for every reopen. Earlier code made a
+ * new esp_timer for each disconnect and never deleted it after it fired,
+ * so each disconnect lost a small block of heap. A BTstack timer needs no
+ * allocation, and its callback already runs on the BTstack thread, so no
+ * thread hand-off is needed before the GAP calls.
+ *
+ * bt_schedule_reopen() must run on the BTstack thread. Both callers are
+ * BTstack packet handlers. The bt_reopen_running flag stops a second
+ * request while the timer is still armed, so the timer never goes into the
+ * run loop twice. */
+static btstack_timer_source_t bt_reopen_timer;
+
+static void bt_reopen_timer_cb(btstack_timer_source_t *ts) {
+    (void)ts;
     if (!get_bt_connected()) bt_set_visible(true);
     taskENTER_CRITICAL(&bt_pan_mux);
     bt_reopen_running = false;
     taskEXIT_CRITICAL(&bt_pan_mux);
 }
 
-static btstack_context_callback_registration_t bt_reopen_cb_reg = {
-    .callback = bt_reopen_main_cb,
-    .context = NULL,
-};
-
-static void bt_reopen_timer_cb(void *arg) {
-    (void)arg;
-    btstack_run_loop_execute_on_main_thread(&bt_reopen_cb_reg);
-}
-
 static void bt_schedule_reopen(void) {
-    esp_timer_handle_t timer = NULL;
-    const esp_timer_create_args_t args = { .callback = bt_reopen_timer_cb, .arg = NULL, .name = "bt_reopen" };
-    if (esp_timer_create(&args, &timer) == ESP_OK) {
-        if (esp_timer_start_once(timer, (uint64_t)BT_REOPEN_DELAY_MS * 1000ULL) != ESP_OK) {
-            esp_timer_delete(timer);
-            taskENTER_CRITICAL(&bt_pan_mux); bt_reopen_running = false; taskEXIT_CRITICAL(&bt_pan_mux);
-        }
-    } else {
-        taskENTER_CRITICAL(&bt_pan_mux); bt_reopen_running = false; taskEXIT_CRITICAL(&bt_pan_mux);
-    }
+    btstack_run_loop_set_timer_handler(&bt_reopen_timer, bt_reopen_timer_cb);
+    btstack_run_loop_set_timer(&bt_reopen_timer, BT_REOPEN_DELAY_MS);
+    btstack_run_loop_add_timer(&bt_reopen_timer);
 }
 
 /* ============================================================

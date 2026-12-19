@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+* Proxy presets on the `/proxy` page: four HTTP gateways from 15pmm01.com and RetroWEB. The presets do not cover HTTPS, because the bridge relays plain HTTP only.
+* The heartbeat log now shows the largest free heap block (`blk`).
+
+### Changed
+
+* BLE is off. The firmware does not build the BLE code, and the controller releases its BLE memory. The full Core2 image is about 19 KB smaller.
+* The bridge now stores the keys of 16 paired phones. Before, it stored 4, and a fifth phone replaced the oldest key.
+
+### Fixed
+
+* The DNS forwarder now removes old replies from the upstream socket before it sends a query. Before, a late reply shifted the answers of all later queries.
+* The DNS forwarder now waits up to 2 seconds for a reply. Before, it waited 500 ms.
+* If WiFi is up and the upstream does not answer, the bridge now sends SERVFAIL. Before, it sent the bridge IP address, and the phone kept this wrong address in its DNS cache. If WiFi is down, the captive reply is the same as before.
+* The Bluetooth visibility timer no longer leaks memory. The bridge now uses one static BTstack timer. Before, it created a new esp_timer at each disconnect and did not delete it.
+
+---
+
 ## [0.0.16] – 2026-09-04
 
 ### Added
