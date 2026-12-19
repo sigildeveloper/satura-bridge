@@ -15,11 +15,6 @@ sdkconfig.old
 *.gcda
 *.gcov
 
-# Release firmware
-!firmware/
-!firmware/*/
-!firmware/*/*.bin
-
 # IDE
 .vscode/
 .idea/
