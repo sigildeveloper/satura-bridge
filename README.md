@@ -50,7 +50,9 @@ The phone does not need a Satura-specific application. It only needs a compatibl
 
 ## Current status
 
-**v0.0.16 — development release.**
+**v0.0.16 is the latest release.** It is a development release.
+
+The `main` branch has newer changes that are not released yet. See [After v0.0.16](#after-v0016-not-released-yet) and [CHANGELOG.md](CHANGELOG.md).
 
 The core gateway is functional and has been tested with real legacy devices. Compatibility with a particular phone should still be treated as something to test rather than assumed from its age or manufacturer.
 
@@ -71,6 +73,7 @@ The core gateway is functional and has been tested with real legacy devices. Com
 - Maximum tested PAN client count: **1**.
 - Windows 10 Internet connectivity is **not currently supported** as a Satura Bridge PAN client.
 - Bluetooth PPP is not implemented.
+- The proxy relays plain HTTP only. It does not relay HTTPS.
 - Some legacy phones require device-specific PAN configuration.
 - Throughput depends strongly on the phone's Bluetooth PAN implementation and RF conditions.
 
@@ -129,7 +132,7 @@ The Generic profile is intended for ESP32 boards without board-specific power-ma
 
 - Status page
 - Wi-Fi configuration and network management
-- HTTP proxy configuration
+- HTTP proxy configuration with presets
 - Shared clipboard / pasteboard
 - Bluetooth device-name configuration
 - Reboot and network-reset controls
@@ -158,21 +161,17 @@ The Generic profile is intended for ESP32 boards without board-specific power-ma
 
 ## 1. Get the firmware
 
-For a normal installation, use the firmware attached to the corresponding [GitHub release](https://github.com/sigildeveloper/satura-bridge/releases).
-
-Each board has its own full image:
+Download the firmware from the [GitHub Releases](https://github.com/sigildeveloper/satura-bridge/releases) page. Each board has its own full image:
 
 ```text
-firmware/
-├── generic/
-│   └── satura-bridge-generic-full.bin
-├── core2/
-│   └── satura-bridge-core2-full.bin
-└── stickc_plus2/
-    └── satura-bridge-stickc_plus2-full.bin
+satura-bridge-generic-full.bin
+satura-bridge-core2-full.bin
+satura-bridge-stickc_plus2-full.bin
 ```
 
 A **full image** contains the bootloader, partition table and application and is intended to be written starting at **`0x0`**.
+
+To build the images yourself, see [Building from source](#building-from-source). The git repository does not contain prebuilt firmware files.
 
 See [FLASH.md](FLASH.md) before flashing.
 
@@ -256,6 +255,8 @@ firmware/
 └── stickc_plus2/satura-bridge-stickc_plus2-full.bin
 ```
 
+Git does not track the `firmware/` directory. It only holds the output of the build script.
+
 The build script **does not flash the device**.
 
 ### Build one board
@@ -280,6 +281,8 @@ Explicit form:
 .\build.ps1 clean
 .\build.ps1 clean core2
 ```
+
+Run a rebuild after a change in the BTstack configuration or in the `sdkconfig` defaults. A rebuild deletes the old `sdkconfig` of that board.
 
 ### Menuconfig
 
@@ -416,6 +419,22 @@ The gateway can be an IPv4 address or a hostname. Hostnames are resolved and the
 
 The proxy supports HTTP requests including POST bodies. For old browsers and WAP software, responses use HTTP/1.0-style framing with `Content-Length` or connection-close semantics instead of relying on HTTP/1.1 chunked encoding.
 
+### Presets
+
+The `/proxy` page has ready-made presets. These presets are not in a release yet. See [After v0.0.16](#after-v0016-not-released-yet).
+
+| Preset | Notes |
+| --- | --- |
+| HTTP Pass | Suggested for most vintage phones |
+| HTTP Lite | Low-memory phones, text output |
+| HTTP Extra Lite | Very memory-limited phones, text output |
+| HTTP WML | Phones without HTML support |
+| RetroWEB | Simplified HTML tuned to the phone browser |
+
+To use a preset, select it and press **Save**. To use another gateway, select **Custom** and enter the host and port.
+
+The presets list HTTP gateways only. The bridge relays plain HTTP on port 80. It does not relay HTTPS, so the HTTPS gateways of the same services do not work here. A service can change its address. If a preset does not work, check the page of the service.
+
 ### Example: 15pmm01.com
 
 [15pmm01.com](https://15pmm01.com/wap/en/) is a public WAP-oriented compression gateway that can be useful with old browsers and slow connections. It is maintained by [@petarmarinov37](https://t.me/petarmarinov37).
@@ -532,7 +551,6 @@ satura-bridge/
 │   ├── wifi_manager.c
 │   └── ...
 ├── components/
-├── firmware/
 ├── sdkconfig.defaults
 ├── sdkconfig.defaults.generic
 ├── sdkconfig.defaults.core2
@@ -543,13 +561,13 @@ satura-bridge/
 └── README.md
 ```
 
-`build/` contains generated build output and is not part of the source tree.
+`build/` and `firmware/` contain generated output. They are not part of the source tree.
 
 ---
 
 # v0.0.16
 
-v0.0.16 is the current feature and multi-board release.
+v0.0.16 is the latest release. It is a feature and multi-board release.
 
 - Hidden Wi-Fi network support.
 - Improved network management and scan presentation.
@@ -570,6 +588,21 @@ See [CHANGELOG.md](CHANGELOG.md) for detailed history.
 
 ---
 
+# After v0.0.16 (not released yet)
+
+The `main` branch has these changes. No release contains them yet.
+
+- The DNS forwarder removes old replies from the upstream socket before each query. A late reply no longer shifts the answers of later queries.
+- The DNS forwarder waits up to 2 seconds for a reply.
+- If Wi-Fi is up and the upstream does not answer, the bridge sends SERVFAIL. Before, it sent the bridge IP address, and the phone kept this wrong address in its DNS cache.
+- BLE is off. The firmware is smaller, and the controller releases its BLE memory.
+- The bridge stores the keys of 16 paired phones. Before, it stored 4.
+- The Bluetooth visibility timer no longer leaks memory.
+- The `/proxy` page has presets for four HTTP gateways from 15pmm01.com and for RetroWEB.
+- The heartbeat log shows the largest free heap block (`blk`).
+
+---
+
 # Roadmap
 
 ### Networking
@@ -583,6 +616,7 @@ See [CHANGELOG.md](CHANGELOG.md) for detailed history.
 - [ ] Ethernet uplink
 - [ ] Cellular modem uplink
 - [ ] Serial / IR transport
+- [ ] HTTPS tunnel (CONNECT) in the proxy
 
 ### Legacy-device support
 
@@ -593,6 +627,12 @@ See [CHANGELOG.md](CHANGELOG.md) for detailed history.
 - [ ] More Sony Ericsson devices
 - [ ] Improved compatibility with older phones
 - [ ] Better Bluetooth / Wi-Fi coexistence
+
+### Tools
+
+- [ ] Debug switches (`/debug`)
+- [ ] Bookmarks (`/bm`)
+- [ ] Release script with checksums
 
 ### Hardware
 
@@ -613,6 +653,8 @@ The distinction is important:
 
 - **Satura Bridge:** Bluetooth PAN → Wi-Fi; no Satura-specific phone software is required when the phone supports PAN.
 - **Vetera Bridge:** Bluetooth PPP → Internet; aimed at devices that need PPP/GnuBox.
+
+Some changes after v0.0.16 follow ideas from Vetera Bridge: the DNS forwarder fixes, the release of BLE memory, the number of stored keys and the proxy presets.
 
 ---
 
@@ -702,9 +744,21 @@ Satura Bridge / ESP32
 
 Протестировано на **Sony Ericsson J108**, старых Android-устройствах, NetFront 3.4, J2ME, Opera Mini и встроенном email-клиенте.
 
+## Что есть в main, но ещё не выпущено
+
+Последний релиз — v0.0.16. В ветке `main` уже есть:
+
+- исправления DNS: очистка устаревших ответов, ожидание до 2 с, SERVFAIL вместо IP моста, если Wi-Fi работает, а DNS-сервер не ответил;
+- отключён BLE: прошивка меньше, контроллер возвращает память BLE;
+- мост помнит 16 спаренных телефонов вместо 4;
+- исправлена утечка таймера, который возвращает видимость Bluetooth;
+- на странице `/proxy` есть пресеты: четыре HTTP-шлюза 15pmm01.com и RetroWEB;
+- в heartbeat-логе есть размер самого большого свободного блока кучи (`blk`).
+
 ## Важные ограничения
 
 - Сейчас реализован только Bluetooth PAN; **Bluetooth PPP ещё нет**.
+- Прокси передаёт только HTTP. HTTPS через него не работает.
 - Windows 10 как PAN-клиент Satura Bridge сейчас не поддерживается.
 - Максимально проверено: **1 PAN-клиент одновременно**.
 - Core2 v1.1 с AXP2101 пока не поддерживается; нужен оригинальный Core2 с AXP192.
@@ -712,7 +766,7 @@ Satura Bridge / ESP32
 
 ## Быстрый старт
 
-Готовые прошивки находятся в [GitHub Releases](https://github.com/sigildeveloper/satura-bridge/releases).
+Готовые прошивки находятся в [GitHub Releases](https://github.com/sigildeveloper/satura-bridge/releases). В самом репозитории готовых прошивок нет.
 
 Для сборки из исходников нужен **ESP-IDF 5.4.x**:
 
@@ -729,6 +783,8 @@ cd satura-bridge
 .\build.ps1 core2
 .\build.ps1 plus2
 ```
+
+Скрипт кладёт образы в каталог `firmware\`. Git этот каталог не отслеживает.
 
 Прошивка через ESP-IDF, например Core2:
 
@@ -764,6 +820,10 @@ http://192.168.7.1/name
 
 `/clip` позволяет передавать длинные URL и текст между компьютером и старым телефоном без набора на T9. Хранится 15 последних записей и до 8 избранных.
 
+## Прокси
+
+На странице `/proxy` можно выбрать готовый пресет (HTTP Pass, HTTP Lite, HTTP Extra Lite, HTTP WML, RetroWEB) или ввести свой хост и порт. Пресеты содержат только HTTP-шлюзы. Адрес сервиса может измениться; если пресет не работает, проверьте страницу сервиса.
+
 ## Совместимость
 
 | Устройство / ПО | Результат |
@@ -788,11 +848,14 @@ http://192.168.7.1/name
 - [x] Web clipboard
 - [x] Bluetooth device name
 - [x] Multi-board support
+- [ ] HTTPS-туннель (CONNECT) в прокси
+- [ ] Отладочные переключатели `/debug`
+- [ ] Закладки `/bm`
+- [ ] Больше Nokia/Sony Ericsson устройств
 - [ ] Bluetooth PPP
 - [ ] Serial / IR
 - [ ] Ethernet
 - [ ] Cellular modem
-- [ ] Больше Nokia/Sony Ericsson устройств
 - [ ] Компактная собственная PCB
 
 ## Сообщество
