@@ -654,7 +654,20 @@ The distinction is important:
 - **Satura Bridge:** Bluetooth PAN → Wi-Fi; no Satura-specific phone software is required when the phone supports PAN.
 - **Vetera Bridge:** Bluetooth PPP → Internet; aimed at devices that need PPP/GnuBox.
 
-Some changes after v0.0.16 follow ideas from Vetera Bridge: the DNS forwarder fixes, the release of BLE memory, the number of stored keys and the proxy presets.
+### Shared history and credit
+
+Vetera Bridge started from the architecture of Satura Bridge. Satura Bridge now uses some ideas from Vetera Bridge. Thank you to [@arifwn](https://github.com/arifwn) and the contributors of Vetera Bridge.
+
+Satura Bridge took these ideas from Vetera Bridge:
+
+- The fixes for Wi-Fi and Bluetooth coexistence.
+- The fixes in the DNS forwarder: the removal of old replies, the longer wait for a reply and the SERVFAIL answer.
+- The release of BLE memory and the removal of the BLE code from the build.
+- The larger number of stored pairing keys (16).
+- The one static BTstack timer that makes the bridge visible again.
+- The proxy presets for the 15pmm01.com gateways and for RetroWEB.
+
+Satura Bridge uses Bluetooth PAN, and Vetera Bridge uses Bluetooth PPP. For this reason, the code is written for the structure of Satura Bridge. Some parts are based only on the idea.
 
 ---
 
@@ -836,6 +849,10 @@ http://192.168.7.1/name
 | Встроенный email | Работает |
 
 При тестировании нового телефона желательно сообщить модель, версию ПО, результат pairing, наличие PAN, получение IP и результат открытия `http://192.168.7.1`.
+
+## Благодарности
+
+Vetera Bridge вырос из архитектуры Satura Bridge. Часть решений в Satura Bridge взята из Vetera Bridge: исправления совместимости Wi-Fi и Bluetooth, исправления DNS-форвардера, освобождение памяти BLE, число хранимых ключей спаривания, один статический таймер BTstack и пресеты прокси. Спасибо автору [@arifwn](https://github.com/arifwn) и участникам проекта.
 
 ## Roadmap
 
