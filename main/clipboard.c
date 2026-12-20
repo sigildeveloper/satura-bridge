@@ -11,6 +11,14 @@
 
 #define CLIP_NVS_KEY "clipboard"
 #define PAGE_BUF     8192
+/* Worst case size of one rendered entry: html_escape() output of up to 511
+ * bytes written twice (link href and link text), plus about 330 bytes of
+ * markup. A page buffer needs this much room left before an entry is added.
+ * The loops that add entries also keep 256 more bytes for the page end.
+ * snprintf() returns the length it wanted, not the length it wrote, so
+ * without this room the page length can pass PAGE_BUF and the next write
+ * lands outside the buffer. */
+#define CLIP_ENTRY_MAX 1400
 
 typedef struct {
     char     text[CLIP_TEXT_MAX];
@@ -149,6 +157,7 @@ static void clip_delete(uint32_t id) {
 
 static size_t render_entry(char *page, size_t len, size_t cap,
                             const clip_entry_t *e, bool is_fav) {
+    if (cap - len < CLIP_ENTRY_MAX) return len; /* no room: skip the entry */
     char esc[CLIP_TEXT_MAX * 2];
     html_escape(e->text, esc, sizeof(esc));
 
@@ -201,7 +210,7 @@ esp_err_t handler_clip_get(httpd_req_t *req) {
 
     if (g_store.fav_count > 0) {
         len += snprintf(page + len, PAGE_BUF - len, "<h3>Favorites</h3>");
-        for (int i = 0; i < g_store.fav_count && len < PAGE_BUF - 700; i++) {
+        for (int i = 0; i < g_store.fav_count && len < PAGE_BUF - CLIP_ENTRY_MAX - 256; i++) {
             len = render_entry(page, len, PAGE_BUF, &g_store.favorites[i], true);
         }
         len += snprintf(page + len, PAGE_BUF - len, "<hr>");
@@ -213,7 +222,7 @@ esp_err_t handler_clip_get(httpd_req_t *req) {
         len += snprintf(page + len, PAGE_BUF - len, "<p><i>Nothing yet</i></p>");
     }
     /* Newest first. */
-    for (int i = g_store.ring_count - 1; i >= 0 && len < PAGE_BUF - 700; i--) {
+    for (int i = g_store.ring_count - 1; i >= 0 && len < PAGE_BUF - CLIP_ENTRY_MAX - 256; i--) {
         len = render_entry(page, len, PAGE_BUF, &g_store.ring[i], false);
     }
 

@@ -14,6 +14,11 @@ void set_no_cache(httpd_req_t *req, const char *type);
  *   http_raw_response_end(req, sock);
  *   return ESP_OK;
  */
+/* Append formatted text to page[0..cap). Returns the new length and never
+ * lets it pass cap - 1. Use it in place of "len += snprintf(...)". */
+size_t http_page_append(char *page, size_t len, size_t cap, const char *fmt, ...)
+    __attribute__((format(printf, 4, 5)));
+
 int  http_raw_response_start(httpd_req_t *req, const char *content_type);
 bool http_raw_send(int sockfd, const char *data, size_t len);
 void http_raw_response_end(httpd_req_t *req, int sockfd);

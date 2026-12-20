@@ -7,6 +7,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/portmacro.h"
+#include "freertos/semphr.h"
 
 #include "dns_server.h"
 #include "config.h"
@@ -18,7 +19,7 @@
 static const char *TAG = "dns_server";
 
 #define DNS_PORT             53
-#define DNS_TIMEOUT_MS       2000   /* whole upstream wait, per query */
+#define DNS_TIMEOUT_MS       1500   /* whole upstream wait, per query */
 #define DNS_RECV_SLICE_MS    250    /* one recvfrom() on the upstream socket */
 #define DNS_CACHE_SIZE       16
 #define DNS_MAX_PACKET       512
@@ -44,6 +45,9 @@ static uint8_t dns_cache_next = 0;
 static TaskHandle_t dns_task_handle = NULL;
 static volatile uint32_t dns_last_alive_ms = 0;
 static volatile bool     dns_restart_flag  = false;
+/* The DNS task gives this just before it deletes itself. The watchdog waits
+ * for it, so a new task never starts while the old one still runs. */
+static SemaphoreHandle_t dns_task_done = NULL;
 static uint32_t dns_stuck_count = 0;
 
 static void dns_server_task(void *arg);
@@ -338,10 +342,12 @@ static void dns_server_task(void *arg) {
     taskENTER_CRITICAL(&dns_mux);
     dns_task_handle = NULL;
     taskEXIT_CRITICAL(&dns_mux);
+    if (dns_task_done) xSemaphoreGive(dns_task_done);
     vTaskDelete(NULL);
 }
 
 void dns_server_start(void) {
+    if (!dns_task_done) dns_task_done = xSemaphoreCreateBinary();
     dns_last_alive_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
     TaskHandle_t h = NULL;
     safe_task_create(dns_server_task, "dns", 4096, NULL, 6, &h);
@@ -358,17 +364,42 @@ void dns_server_watchdog_tick(uint32_t now_ms) {
 
     if (h != NULL && (now_ms - dns_last_alive_ms) > DNS_WATCHDOG_MS) {
         if (++dns_stuck_count >= DNS_WATCHDOG_TICKS) {
-            ESP_LOGE(TAG, "[WDT] DNS hang! Signalling restart...");
+            ESP_LOGE(TAG, "[WDT] DNS hang! Restarting the DNS task...");
+
+            /* Remove a token from an earlier exit, so the wait below only
+             * ends when THIS task ends. */
+            if (dns_task_done) xSemaphoreTake(dns_task_done, 0);
 
             dns_restart_flag = true;
-            /* Interrupt blocking recvfrom() calls before starting a replacement. */
-            if (dns_srv_sock >= 0) shutdown(dns_srv_sock, SHUT_RDWR);
-            if (dns_ext_sock >= 0) shutdown(dns_ext_sock, SHUT_RDWR);
+
+            /* Take the sockets away from the old task and close them here.
+             * close() wakes a recvfrom() that blocks in another task. A
+             * shutdown() does not: lwIP ignores it on UDP sockets. The old
+             * task then sees an error, leaves its loop and exits. The new
+             * task starts only after that, so the old task can never close
+             * a socket that belongs to the new task. */
+            int srv_sock, ext_sock;
             taskENTER_CRITICAL(&dns_mux);
+            srv_sock = dns_srv_sock;
+            ext_sock = dns_ext_sock;
+            dns_srv_sock = -1;
+            dns_ext_sock = -1;
             dns_task_handle = NULL;
             taskEXIT_CRITICAL(&dns_mux);
 
-            vTaskDelay(pdMS_TO_TICKS(1500));
+            if (srv_sock >= 0) close(srv_sock);
+            if (ext_sock >= 0) close(ext_sock);
+
+            bool exited = true;
+            if (dns_task_done) {
+                exited = xSemaphoreTake(dns_task_done, pdMS_TO_TICKS(3000)) == pdTRUE;
+            } else {
+                vTaskDelay(pdMS_TO_TICKS(1500));
+            }
+            if (!exited) {
+                ESP_LOGE(TAG, "[WDT] old DNS task did not exit, deleting it");
+                vTaskDelete(h);
+            }
 
             memset(dns_cache, 0, sizeof(dns_cache));
             dns_cache_next = 0;

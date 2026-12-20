@@ -551,7 +551,7 @@ esp_err_t handler_networks_get(httpd_req_t *req) {
     if (!page) return ESP_ERR_NO_MEM;
     size_t len = 0;
 
-    len += snprintf(page + len, 4096 - len, "%s", PAGE_NETWORKS_HEADER);
+    len = http_page_append(page, len, 4096, "%s", PAGE_NETWORKS_HEADER);
 
     /* Scan results — kept at the top since this is the page's main
      * purpose most of the time; the saved-networks list and add-form
@@ -559,30 +559,30 @@ esp_err_t handler_networks_get(httpd_req_t *req) {
      * scrolling past all of that to reach. */
     bool scanning = wifi_manager_scan_in_progress();
     if (scanning) {
-        len += snprintf(page + len, 4096 - len,
+        len = http_page_append(page, len, 4096,
             "<p>Scanning...</p>"
             "<meta http-equiv='refresh' content='2'>");
     } else {
         wifi_scan_result_t results[WIFI_MAX_SCAN_RESULTS];
         int n = wifi_manager_get_scan_results(results, WIFI_MAX_SCAN_RESULTS);
 
-        len += snprintf(page + len, 4096 - len,
+        len = http_page_append(page, len, 4096,
             "<div style='text-align:left;background:#ecf0f1;padding:10px;'>"
             "<b>Found nearby:</b> &nbsp; <a href='/networks/scan'>[scan again]</a><br>");
         if (n == 0) {
-            len += snprintf(page + len, 4096 - len, "<i>No scan results yet</i><br>");
+            len = http_page_append(page, len, 4096, "<i>No scan results yet</i><br>");
         }
         for (int i = 0; i < n && len < 3600; i++) {
             char esc[64] = {0};
             html_escape(results[i].ssid, esc, sizeof(esc));
             char enc[100] = {0};
             url_encode(results[i].ssid, enc, sizeof(enc));
-            len += snprintf(page + len, 4096 - len,
+            len = http_page_append(page, len, 4096,
                 "<a href='/networks/connect?ssid=%s'>%s (%d dBm)</a>%s<br>",
                 enc, esc, (int)results[i].rssi,
                 results[i].saved ? " &nbsp;<i>saved</i>" : "");
         }
-        len += snprintf(page + len, 4096 - len,
+        len = http_page_append(page, len, 4096,
             "</div>"
             "<p><a href='/networks/scan'>Scan again</a></p><hr>");
     }
@@ -591,24 +591,24 @@ esp_err_t handler_networks_get(httpd_req_t *req) {
     wifi_network_t saved[WIFI_MAX_SAVED_NETWORKS];
     int saved_count = wifi_manager_get_saved_networks(saved, WIFI_MAX_SAVED_NETWORKS);
 
-    len += snprintf(page + len, 4096 - len,
+    len = http_page_append(page, len, 4096,
         "<div style='text-align:left;background:#ecf0f1;padding:10px;'>"
         "<b>Saved (%d/%d):</b><br>", saved_count, WIFI_MAX_SAVED_NETWORKS);
 
     if (saved_count == 0) {
-        len += snprintf(page + len, 4096 - len, "<i>None yet</i><br>");
+        len = http_page_append(page, len, 4096, "<i>None yet</i><br>");
     }
     for (int i = 0; i < saved_count; i++) {
         char esc[64] = {0};
         html_escape(saved[i].ssid, esc, sizeof(esc));
-        len += snprintf(page + len, 4096 - len,
+        len = http_page_append(page, len, 4096,
             "%s%s &nbsp; <a href='/networks/delete?idx=%d' style='color:#e74c3c;'>[remove]</a><br>",
             esc, saved[i].hidden ? " <i>(hidden)</i>" : "", i);
     }
-    len += snprintf(page + len, 4096 - len, "</div><br>");
+    len = http_page_append(page, len, 4096, "</div><br>");
 
     /* Add network form */
-    len += snprintf(page + len, 4096 - len,
+    len = http_page_append(page, len, 4096,
         "<form action='/networks/add' method='post'>"
         "<p>SSID:<br><input type='text' name='ssid' size='20' maxlength='32'></p>"
         "<p>Password: (optional)<br><input type='password' name='pass' size='20' maxlength='63'></p>"
@@ -617,7 +617,7 @@ esp_err_t handler_networks_get(httpd_req_t *req) {
         "<p><input type='submit' value='Add Network' style='font-size:110%%;'></p>"
         "</form>");
 
-    len += snprintf(page + len, 4096 - len, "%s", PAGE_NETWORKS_FOOTER);
+    len = http_page_append(page, len, 4096, "%s", PAGE_NETWORKS_FOOTER);
 
     esp_err_t r = httpd_resp_sendstr(req, page);
     free(page);

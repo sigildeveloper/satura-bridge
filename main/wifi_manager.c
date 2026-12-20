@@ -793,7 +793,16 @@ static void on_bt_event(event_type_t type) {
     taskEXIT_CRITICAL(&wifi_mux);
 
     if (can_start) {
-        safe_task_create(bt_settle_and_connect_task, "wist", 3072, NULL, 5, NULL);
+        TaskHandle_t h = NULL;
+        safe_task_create(bt_settle_and_connect_task, "wist", 3072, NULL, 5, &h);
+        if (h == NULL) {
+            /* safe_task_create() only logs on failure. The task is the only
+             * code that clears bt_settle_running. Without this reset, no later
+             * BT connect would ever start the Wi-Fi connection again. */
+            taskENTER_CRITICAL(&wifi_mux);
+            bt_settle_running = false;
+            taskEXIT_CRITICAL(&wifi_mux);
+        }
     }
 }
 

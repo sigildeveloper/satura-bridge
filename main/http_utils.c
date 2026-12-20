@@ -1,3 +1,5 @@
+#include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 #include "lwip/sockets.h"
 #include "http_utils.h"
@@ -129,4 +131,23 @@ void url_decode(const char *src, char *dst, size_t dst_len) {
         dst[w++] = (*p == '+') ? ' ' : *p;
     }
     dst[w] = 0;
+}
+
+/* snprintf() returns the length it WANTED to write, not the length it wrote.
+ * "len += snprintf(page + len, cap - len, ...)" therefore lets len pass cap
+ * when the text is too long, and the next call gets a huge unsigned size and
+ * writes outside the buffer. This helper keeps len below cap, so the page
+ * is cut short instead. The buffer always ends with a NUL. */
+size_t http_page_append(char *page, size_t len, size_t cap, const char *fmt, ...) {
+    if (cap == 0) return 0;
+    if (len >= cap) len = cap - 1;
+
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(page + len, cap - len, fmt, ap);
+    va_end(ap);
+
+    if (n < 0) return len;
+    if ((size_t)n >= cap - len) return cap - 1; /* cut short, buffer full */
+    return len + (size_t)n;
 }
