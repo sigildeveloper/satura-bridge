@@ -20,6 +20,11 @@ All notable changes to this project will be documented in this file.
 * The DNS forwarder now waits up to 2 seconds for a reply. Before, it waited 500 ms.
 * If WiFi is up and the upstream does not answer, the bridge now sends SERVFAIL. Before, it sent the bridge IP address, and the phone kept this wrong address in its DNS cache. If WiFi is down, the captive reply is the same as before.
 * The Bluetooth visibility timer no longer leaks memory. The bridge now uses one static BTstack timer. Before, it created a new esp_timer at each disconnect and did not delete it.
+* The proxy no longer sends one extra NUL byte before a POST body.
+* The /clip and /networks pages no longer write outside their page buffers when the text is long.
+* The Wi-Fi connect after a Bluetooth link no longer stops for good when the helper task cannot start.
+* The DNS watchdog now closes the sockets of the old task and waits for it to end before it starts a new task.
+* The wait for an upstream DNS reply is now 1.5 seconds. Before, it was 2 seconds.
 
 ---
 

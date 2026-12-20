@@ -269,7 +269,10 @@ esp_err_t handler_proxy_relay(httpd_req_t *req) {
         send(upstream_sock, len_hdr, strlen(len_hdr), 0);
     }
 
-    send(upstream_sock, "Connection: close\r\n\r\n", 22, 0);
+    /* sizeof() counts the NUL at the end of the literal. Sending it would put
+     * one extra byte in front of the POST body below. */
+    static const char conn_close_end[] = "Connection: close\r\n\r\n";
+    send(upstream_sock, conn_close_end, sizeof(conn_close_end) - 1, 0);
 
     char body_buf[512];
     while (remaining > 0) {
